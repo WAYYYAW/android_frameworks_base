@@ -2220,6 +2220,7 @@ public final class SystemServiceRegistry {
             MediaFrameworkInitializer.registerServiceWrappers();
             RoleFrameworkInitializer.registerServiceWrappers();
             SchedulingFrameworkInitializer.registerServiceWrappers();
+            OplusCameraFrameworkInitializer.registerServiceWrappers();
             SdkSandboxManagerFrameworkInitializer.registerServiceWrappers();
             AdServicesFrameworkInitializer.registerServiceWrappers();
             UwbFrameworkInitializer.registerServiceWrappers();
