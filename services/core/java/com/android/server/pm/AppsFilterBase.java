@@ -53,6 +53,7 @@ import com.android.server.utils.WatchedSparseSetArray;
 import java.io.PrintWriter;
 import java.util.Arrays;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -72,6 +73,50 @@ public abstract class AppsFilterBase implements AppsFilterSnapshot {
     protected static final int CACHE_REBUILD_DELAY_MIN_MS = 10000;
     // With each new rebuild the delay doubles until it reaches max delay.
     protected static final int CACHE_REBUILD_DELAY_MAX_MS = 10000;
+
+    // Custom ROM packages hidden from third-party (non-system, non-privileged) callers.
+    private static final Set<String> HIDDEN_CUSTOM_ROM_PACKAGES = Set.of(
+            "org.lineageos.updater",
+            "org.lineageos.lineageparts",
+            "org.lineageos.profiles",
+            "co.aospa.sense",
+            "org.protonaosp.columbus",
+            "org.protonaosp.deviceconfig",
+            "org.omnirom.omnistyle");
+
+    private static boolean isHiddenCustomPackageForThirdPartyCaller(int callingAppId,
+            @Nullable Object callingSetting, PackageStateInternal targetPkgSetting) {
+        if (!HIDDEN_CUSTOM_ROM_PACKAGES.contains(targetPkgSetting.getPackageName())) {
+            return false;
+        }
+        if (callingAppId < Process.FIRST_APPLICATION_UID
+                || callingAppId == targetPkgSetting.getAppId()
+                || Process.isSdkSandboxUid(callingAppId)
+                || Process.isPrivateComputeCoreUid(callingAppId)) {
+            return false;
+        }
+        if (callingSetting instanceof PackageStateInternal callerState) {
+            return !callerState.isSystem()
+                    && !callerState.isUpdatedSystemApp()
+                    && !callerState.isPrivileged();
+        }
+        if (callingSetting instanceof SharedUserApi callerShared) {
+            if (callerShared.isPrivileged()) {
+                return false;
+            }
+            final ArraySet<? extends PackageStateInternal> states = callerShared.getPackageStates();
+            for (int i = states.size() - 1; i >= 0; i--) {
+                final PackageStateInternal pkgState = states.valueAt(i);
+                if (pkgState.isSystem()
+                        || pkgState.isUpdatedSystemApp()
+                        || pkgState.isPrivileged()) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        return false;
+    }
 
     /**
      * This contains a list of app UIDs that are implicitly queryable because another app explicitly
@@ -335,6 +380,10 @@ public abstract class AppsFilterBase implements AppsFilterSnapshot {
         }
         try {
             int callingAppId = UserHandle.getAppId(callingUid);
+            if (isHiddenCustomPackageForThirdPartyCaller(
+                    callingAppId, callingSetting, targetPkgSetting)) {
+                return true;
+            }
             if (callingAppId < Process.FIRST_APPLICATION_UID
                     || targetPkgSetting.getAppId() < Process.FIRST_APPLICATION_UID
                     || callingAppId == targetPkgSetting.getAppId()) {
